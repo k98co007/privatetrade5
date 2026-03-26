@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>멀티 주식 차트 대시보드</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=Noto+Sans+KR:wght@400;500;700&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/assets/styles.css">
+</head>
+<body>
+    <div class="page-shell">
+        <header class="hero">
+            <div>
+                <p class="eyebrow">Static Frontend + Python API</p>
+                <h1>멀티 차트 트레이딩 보드</h1>
+                <p class="hero-copy">2x2 또는 3x2 레이아웃으로 여러 종목의 분봉 차트를 동시에 확인하고, 차트마다 개별 확대와 축소를 사용할 수 있습니다.</p>
+            </div>
+            <div class="hero-actions">
+                <label class="toolbar-field">
+                    <span>레이아웃</span>
+                    <select id="layout-select">
+                        <option value="2x2">2 x 2</option>
+                        <option value="3x2">3 x 2</option>
+                    </select>
+                </label>
+                <button id="open-window-button" class="secondary-button" type="button">새 페이지 열기</button>
+            </div>
+        </header>
+
+        <section class="dashboard-notes">
+            <div>
+                <strong>차트 조작</strong>
+                <span>마우스 휠로 확대/축소, 드래그로 이동, 카드의 확대 버튼으로 패널 자체를 확장합니다.</span>
+            </div>
+            <div>
+                <strong>이동평균선</strong>
+                <span>5봉, 20봉, 60봉, 120봉 이동평균선을 함께 표시합니다.</span>
+            </div>
+        </section>
+
+        <section class="symbol-manager">
+            <div class="symbol-manager-header">
+                <div>
+                    <p class="eyebrow">Global Symbol List</p>
+                    <h2>공통 종목 목록 편집</h2>
+                    <p>여기서 편집한 종목 목록이 모든 차트 카드의 종목 선택 드롭다운에 공통으로 반영됩니다.</p>
+                </div>
+                <button id="reset-symbols-button" type="button" class="ghost-button">기본 목록 복원</button>
+            </div>
+            <form id="global-symbol-form" class="symbol-form">
+                <input id="symbol-form-index" type="hidden" value="">
+                <label>
+                    <span>표시 이름</span>
+                    <input id="symbol-label-input" type="text" placeholder="예: 삼성전자">
+                </label>
+                <label>
+                    <span>심볼</span>
+                    <input id="symbol-code-input" type="text" placeholder="예: 005930.KS">
+                </label>
+                <div class="symbol-form-actions">
+                    <button id="save-symbol-button" type="submit">종목 추가</button>
+                    <button id="cancel-symbol-edit-button" type="button" class="ghost-button">편집 취소</button>
+                </div>
+            </form>
+            <div class="symbol-manager-meta">
+                <span id="symbol-manager-status">모든 카드가 아래 종목 목록을 공유합니다.</span>
+            </div>
+            <div id="global-symbol-list" class="symbol-list"></div>
+        </section>
+
+        <main id="chart-grid" class="chart-grid layout-2x2"></main>
+    </div>
+
+    <template id="chart-panel-template">
+        <section class="chart-panel">
+            <div class="panel-header">
+                <div class="panel-controls">
+                    <label>
+                        <span>종목</span>
+                        <select data-role="symbol"></select>
+                    </label>
+                    <label>
+                        <span>날짜</span>
+                        <input data-role="date" type="date">
+                    </label>
+                    <label>
+                        <span>분봉</span>
+                        <select data-role="interval">
+                            <option value="1m">1분</option>
+                            <option value="5m" selected>5분</option>
+                            <option value="10m">10분</option>
+                            <option value="15m">15분</option>
+                            <option value="30m">30분</option>
+                            <option value="60m">60분</option>
+                        </select>
+                    </label>
+                </div>
+                <div class="panel-actions">
+                    <button data-role="load" type="button">불러오기</button>
+                    <button data-role="zoom" type="button" class="ghost-button">확대</button>
+                </div>
+            </div>
+            <div class="panel-meta">
+                <span data-role="title">차트를 불러오세요</span>
+                <span data-role="status">대기 중</span>
+            </div>
+            <div class="panel-legend" data-role="legend">
+                <span class="legend-item"><i class="legend-swatch rise"></i>상승봉</span>
+                <span class="legend-item"><i class="legend-swatch fall"></i>하락봉</span>
+                <span class="legend-item"><i class="legend-swatch ma5"></i>MA 5</span>
+                <span class="legend-item"><i class="legend-swatch ma20"></i>MA 20</span>
+                <span class="legend-item"><i class="legend-swatch ma60"></i>MA 60</span>
+                <span class="legend-item"><i class="legend-swatch ma120"></i>MA 120</span>
+            </div>
+            <div class="chart-stage" data-role="chart">
+                <div class="chart-tooltip" data-role="tooltip" hidden></div>
+            </div>
+        </section>
+    </template>
+
+    <script src="https://unpkg.com/lightweight-charts@4.2.3/dist/lightweight-charts.standalone.production.js"></script>
+    <script type="module" src="/assets/app.js"></script>
+</body>
+</html>
