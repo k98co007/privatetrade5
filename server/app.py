@@ -19,6 +19,10 @@ STATIC_DIR = BASE_DIR / "static"
 SUPPORTED_INTERVALS = {"1m", "5m", "10m", "15m", "30m", "60m"}
 DEFAULT_SYMBOL = "005930.KS"
 MAX_MOVING_AVERAGE_PERIOD = 120
+MIN_BOLLINGER_PERIOD = 2
+MAX_BOLLINGER_PERIOD = 200
+DEFAULT_BOLLINGER_PERIOD = 20
+BOLLINGER_STD_MULTIPLIERS = (1.0, 2.0)
 LOOKBACK_LIMITS_BY_INTERVAL = {
     "1m": 7,
     "5m": 30,
@@ -92,7 +96,7 @@ def _resample_frame(frame: pd.DataFrame, interval: str) -> pd.DataFrame:
     return resampled
 
 
-def _get_lookback_days(interval: str) -> int:
+def _get_lookback_days(interval: str, required_bars: int) -> int:
     minutes_by_interval = {
         "1m": 1,
         "5m": 5,
@@ -103,7 +107,7 @@ def _get_lookback_days(interval: str) -> int:
     }
     interval_minutes = minutes_by_interval[interval]
     bars_per_day = max(1, 390 // interval_minutes)
-    required_days = (MAX_MOVING_AVERAGE_PERIOD + bars_per_day - 1) // bars_per_day
+    required_days = (required_bars + bars_per_day - 1) // bars_per_day
     return min(required_days + 2, LOOKBACK_LIMITS_BY_INTERVAL[interval])
 
 
@@ -167,26 +171,73 @@ def _calculate_moving_averages(
     return moving_averages
 
 
+def _calculate_bollinger_bands(
+    frame: pd.DataFrame,
+    selected_date: date,
+    market_timezone: ZoneInfo,
+    period: int,
+) -> dict[str, Any]:
+    rolling = frame["close"].rolling(period)
+    middle = rolling.mean()
+    std = rolling.std(ddof=0)
+
+    columns: dict[str, pd.Series] = {"middle": middle}
+    for multiplier in BOLLINGER_STD_MULTIPLIERS:
+        sigma_key = str(int(multiplier))
+        columns[f"upper{sigma_key}"] = middle + multiplier * std
+        columns[f"lower{sigma_key}"] = middle - multiplier * std
+
+    bands_frame = pd.DataFrame(columns).dropna()
+    empty_payload: dict[str, Any] = {"period": period, "middle": []}
+    for multiplier in BOLLINGER_STD_MULTIPLIERS:
+        sigma_key = str(int(multiplier))
+        empty_payload[f"upper{sigma_key}"] = []
+        empty_payload[f"lower{sigma_key}"] = []
+
+    if bands_frame.empty:
+        return empty_payload
+
+    mask = [
+        _to_market_datetime(pd.Timestamp(timestamp), market_timezone).date() == selected_date
+        for timestamp in pd.DatetimeIndex(bands_frame.index)
+    ]
+    filtered = bands_frame.loc[mask]
+
+    def _serialize(column: str) -> list[dict[str, Any]]:
+        return [
+            {
+                "time": _to_display_timestamp(pd.Timestamp(index), market_timezone),
+                "value": round(float(row[column]), 4),
+            }
+            for index, row in filtered.iterrows()
+        ]
+
+    payload: dict[str, Any] = {"period": period, "middle": _serialize("middle")}
+    for multiplier in BOLLINGER_STD_MULTIPLIERS:
+        sigma_key = str(int(multiplier))
+        payload[f"upper{sigma_key}"] = _serialize(f"upper{sigma_key}")
+        payload[f"lower{sigma_key}"] = _serialize(f"lower{sigma_key}")
+
+    return payload
+
+
 def _load_intraday_data(
     symbol: str,
     selected_date: date,
     interval: str,
     market_timezone: ZoneInfo,
+    required_bars: int,
 ) -> tuple[pd.DataFrame, pd.DataFrame]:
     base_interval = "5m" if interval == "10m" else interval
-    lookback_days = _get_lookback_days(interval)
+    lookback_days = _get_lookback_days(interval, required_bars)
     start = datetime.combine(selected_date - timedelta(days=lookback_days), time.min)
     end = datetime.combine(selected_date + timedelta(days=1), time.min)
 
-    downloaded = yf.download(
-        symbol,
+    downloaded = yf.Ticker(symbol).history(
         start=start,
         end=end,
         interval=base_interval,
         auto_adjust=False,
-        progress=False,
-        group_by="column",
-        threads=False,
         prepost=False,
     )
     if downloaded is None:
@@ -225,11 +276,18 @@ def get_candles(
     symbol: str = Query(DEFAULT_SYMBOL),
     target_date: date = Query(..., alias="date"),
     interval: str = Query("5m"),
+    bollinger_period: int = Query(
+        DEFAULT_BOLLINGER_PERIOD,
+        alias="bollingerPeriod",
+        ge=MIN_BOLLINGER_PERIOD,
+        le=MAX_BOLLINGER_PERIOD,
+    ),
 ) -> JSONResponse:
     if interval not in SUPPORTED_INTERVALS:
         raise HTTPException(status_code=400, detail="Unsupported interval")
 
     market_timezone = _resolve_market_timezone(symbol)
+    required_bars = max(MAX_MOVING_AVERAGE_PERIOD, bollinger_period)
 
     try:
         history_frame, selected_frame = _load_intraday_data(
@@ -237,6 +295,7 @@ def get_candles(
             selected_date=target_date,
             interval=interval,
             market_timezone=market_timezone,
+            required_bars=required_bars,
         )
     except Exception as exc:  # pragma: no cover - network/provider failure path
         raise HTTPException(status_code=502, detail=f"Failed to fetch chart data: {exc}") from exc
@@ -266,6 +325,9 @@ def get_candles(
         "timezone": str(market_timezone),
         "candles": candles,
         "movingAverages": _calculate_moving_averages(history_frame, target_date, market_timezone),
+        "bollingerBands": _calculate_bollinger_bands(
+            history_frame, target_date, market_timezone, bollinger_period
+        ),
     }
     return JSONResponse(payload)
 

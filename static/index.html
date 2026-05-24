@@ -36,7 +36,11 @@
             </div>
             <div>
                 <strong>이동평균선</strong>
-                <span>5봉, 20봉, 60봉, 120봉 이동평균선을 함께 표시합니다.</span>
+                <span>5봉, 20봉, 60봉, 120봉 이동평균선을 함께 표시합니다. 차트 하단의 MA 칩을 눌러 개별 라인을 켜고 끌 수 있습니다.</span>
+            </div>
+            <div>
+                <strong>볼린저 밴드</strong>
+                <span>표준편차 2 고정, 기간은 2~200 사이에서 조정할 수 있습니다. 분봉이 부족하면 이전 영업일 데이터를 끌어와 계산합니다.</span>
             </div>
         </section>
 
@@ -96,6 +100,10 @@
                             <option value="60m">60분</option>
                         </select>
                     </label>
+                    <label>
+                        <span>BB 기간</span>
+                        <input data-role="bollinger-period" type="number" min="2" max="200" step="1" value="20">
+                    </label>
                 </div>
                 <div class="panel-actions">
                     <button data-role="load" type="button">불러오기</button>
@@ -109,10 +117,12 @@
             <div class="panel-legend" data-role="legend">
                 <span class="legend-item"><i class="legend-swatch rise"></i>상승봉</span>
                 <span class="legend-item"><i class="legend-swatch fall"></i>하락봉</span>
-                <span class="legend-item"><i class="legend-swatch ma5"></i>MA 5</span>
-                <span class="legend-item"><i class="legend-swatch ma20"></i>MA 20</span>
-                <span class="legend-item"><i class="legend-swatch ma60"></i>MA 60</span>
-                <span class="legend-item"><i class="legend-swatch ma120"></i>MA 120</span>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="ma-toggle" data-ma="5" aria-pressed="true"><i class="legend-swatch ma5"></i>MA 5</button>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="ma-toggle" data-ma="20" aria-pressed="true"><i class="legend-swatch ma20"></i>MA 20</button>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="ma-toggle" data-ma="60" aria-pressed="true"><i class="legend-swatch ma60"></i>MA 60</button>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="ma-toggle" data-ma="120" aria-pressed="true"><i class="legend-swatch ma120"></i>MA 120</button>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="bb-toggle" data-sigma="2" aria-pressed="true"><i class="legend-swatch bb2"></i>BB ±2σ <span data-role="bb-period-label">20</span></button>
+                <button type="button" class="legend-item legend-toggle is-active" data-role="bb-toggle" data-sigma="1" aria-pressed="true"><i class="legend-swatch bb1"></i>BB ±1σ</button>
             </div>
             <div class="chart-stage" data-role="chart">
                 <div class="chart-tooltip" data-role="tooltip" hidden></div>

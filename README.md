@@ -25,6 +25,8 @@ pip install -r requirements.txt
 uvicorn server.app:app --reload
 ```
 
+python -m uvicorn server.app:app --reload --host 0.0.0.0 --port 8080
+
 브라우저에서 다음 주소를 엽니다.
 
 ```text

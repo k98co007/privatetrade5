@@ -28,7 +28,13 @@ const palette = {
     ma20: "#0f766e",
     ma60: "#7c3aed",
     ma120: "#111827",
+    bbBand2: "#8b5cf6",
+    bbBand1: "#a78bfa",
+    bbMiddle: "#6366f1",
 };
+const BOLLINGER_MIN_PERIOD = 2;
+const BOLLINGER_MAX_PERIOD = 200;
+const BOLLINGER_DEFAULT_PERIOD = 20;
 const symbolsStorageKey = "privatetrade5:global-symbols";
 
 let defaultSymbols = [];
@@ -138,11 +144,28 @@ function applyGlobalSymbolList(nextSymbols, message) {
     setSymbolManagerStatus(message);
 }
 
+function clampBollingerPeriod(value) {
+    const numeric = Number(value);
+    if (!Number.isFinite(numeric)) {
+        return BOLLINGER_DEFAULT_PERIOD;
+    }
+
+    const rounded = Math.round(numeric);
+    if (rounded < BOLLINGER_MIN_PERIOD) {
+        return BOLLINGER_MIN_PERIOD;
+    }
+    if (rounded > BOLLINGER_MAX_PERIOD) {
+        return BOLLINGER_MAX_PERIOD;
+    }
+    return rounded;
+}
+
 function getDefaultPanelState(index) {
     return {
         symbol: symbols[index]?.symbol ?? symbols[0]?.symbol ?? "",
         date: getDefaultDate(),
         interval: index % 2 === 0 ? "5m" : "15m",
+        bollingerPeriod: BOLLINGER_DEFAULT_PERIOD,
     };
 }
 
@@ -151,12 +174,16 @@ function parsePanelState(value) {
         return null;
     }
 
-    const [symbol = "", date = "", interval = ""] = value.split("~");
+    const [symbol = "", date = "", interval = "", bollingerRaw = ""] = value.split("~");
     if (!symbol || !date || !intervalOptions.includes(interval)) {
         return null;
     }
 
-    return { symbol, date, interval };
+    const bollingerPeriod = bollingerRaw
+        ? clampBollingerPeriod(bollingerRaw)
+        : BOLLINGER_DEFAULT_PERIOD;
+
+    return { symbol, date, interval, bollingerPeriod };
 }
 
 function readUrlState() {
@@ -178,7 +205,8 @@ function writeUrlState() {
     params.set("layout", layoutSelect.value);
 
     panels.forEach((panel, index) => {
-        const state = `${panel.symbolSelect.value}~${panel.dateInput.value}~${panel.intervalSelect.value}`;
+        const bollingerPeriod = clampBollingerPeriod(panel.bollingerPeriodInput.value);
+        const state = `${panel.symbolSelect.value}~${panel.dateInput.value}~${panel.intervalSelect.value}~${bollingerPeriod}`;
         params.set(`p${index}`, state);
     });
 
@@ -280,6 +308,62 @@ function updateTooltipPosition(panel, point) {
     panel.tooltip.style.top = `${nextTop}px`;
 }
 
+function setMovingAverageVisibility(panel, period, visible) {
+    panel.maVisibility[period] = visible;
+    const series = panel.chartParts.movingAverageSeries[period];
+    if (series) {
+        series.applyOptions({ visible });
+    }
+
+    const toggle = panel.maToggles.find((button) => Number(button.dataset.ma) === Number(period));
+    if (toggle) {
+        toggle.classList.toggle("is-active", visible);
+        toggle.classList.toggle("is-inactive", !visible);
+        toggle.setAttribute("aria-pressed", visible ? "true" : "false");
+    }
+}
+
+function bindMovingAverageToggles(panel) {
+    panel.maToggles.forEach((button) => {
+        button.addEventListener("click", () => {
+            const period = Number(button.dataset.ma);
+            setMovingAverageVisibility(panel, period, !panel.maVisibility[period]);
+        });
+    });
+}
+
+function setBollingerVisibility(panel, sigma, visible) {
+    panel.bollingerVisible[sigma] = visible;
+    const { bollingerSeries } = panel.chartParts;
+    bollingerSeries[`upper${sigma}`].applyOptions({ visible });
+    bollingerSeries[`lower${sigma}`].applyOptions({ visible });
+
+    const middleVisible = panel.bollingerVisible[1] || panel.bollingerVisible[2];
+    bollingerSeries.middle.applyOptions({ visible: middleVisible });
+
+    const toggle = panel.bbToggles.find((button) => Number(button.dataset.sigma) === sigma);
+    if (toggle) {
+        toggle.classList.toggle("is-active", visible);
+        toggle.classList.toggle("is-inactive", !visible);
+        toggle.setAttribute("aria-pressed", visible ? "true" : "false");
+    }
+}
+
+function bindBollingerToggles(panel) {
+    panel.bbToggles.forEach((button) => {
+        button.addEventListener("click", () => {
+            const sigma = Number(button.dataset.sigma);
+            setBollingerVisibility(panel, sigma, !panel.bollingerVisible[sigma]);
+        });
+    });
+}
+
+function updateBollingerPeriodLabel(panel, period) {
+    if (panel.bbPeriodLabel) {
+        panel.bbPeriodLabel.textContent = String(period);
+    }
+}
+
 function bindTooltip(panel) {
     panel.chartParts.chart.subscribeCrosshairMove((param) => {
         if (!param.point || !param.time || !param.seriesData) {
@@ -358,6 +442,8 @@ function buildChart(container) {
         borderDownColor: palette.fall,
         wickUpColor: palette.rise,
         wickDownColor: palette.fall,
+        priceLineVisible: false,
+        lastValueVisible: false,
     });
 
     const movingAverageSeries = {
@@ -367,7 +453,16 @@ function buildChart(container) {
         120: createSeries(chart, "line", { color: palette.ma120, lineWidth: 2, priceLineVisible: false, lastValueVisible: false }),
     };
 
-    return { chart, candleSeries, movingAverageSeries };
+    const dashedStyle = LightweightCharts.LineStyle ? LightweightCharts.LineStyle.Dashed : 1;
+    const bollingerSeries = {
+        upper2: createSeries(chart, "line", { color: palette.bbBand2, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }),
+        lower2: createSeries(chart, "line", { color: palette.bbBand2, lineWidth: 1, priceLineVisible: false, lastValueVisible: false }),
+        upper1: createSeries(chart, "line", { color: palette.bbBand1, lineWidth: 1, lineStyle: dashedStyle, priceLineVisible: false, lastValueVisible: false }),
+        lower1: createSeries(chart, "line", { color: palette.bbBand1, lineWidth: 1, lineStyle: dashedStyle, priceLineVisible: false, lastValueVisible: false }),
+        middle: createSeries(chart, "line", { color: palette.bbMiddle, lineWidth: 1, lineStyle: dashedStyle, priceLineVisible: false, lastValueVisible: false }),
+    };
+
+    return { chart, candleSeries, movingAverageSeries, bollingerSeries };
 }
 
 function createSymbolOptions(selectElement) {
@@ -401,6 +496,9 @@ async function loadPanelData(panel) {
     const symbol = panel.symbolSelect.value;
     const date = panel.dateInput.value;
     const interval = panel.intervalSelect.value;
+    const bollingerPeriod = clampBollingerPeriod(panel.bollingerPeriodInput.value);
+    panel.bollingerPeriodInput.value = String(bollingerPeriod);
+    updateBollingerPeriodLabel(panel, bollingerPeriod);
 
     if (!symbol || !date || !intervalOptions.includes(interval)) {
         setStatus(panel, "입력값을 확인하세요", "status-error");
@@ -411,7 +509,12 @@ async function loadPanelData(panel) {
     setStatus(panel, "데이터 불러오는 중", "status-loading");
     panel.title.textContent = `${symbol} · ${date} · ${interval}`;
 
-    const query = new URLSearchParams({ symbol, date, interval });
+    const query = new URLSearchParams({
+        symbol,
+        date,
+        interval,
+        bollingerPeriod: String(bollingerPeriod),
+    });
     const response = await fetch(`/api/candles?${query.toString()}`);
     const payload = await response.json().catch(() => ({}));
 
@@ -419,6 +522,7 @@ async function loadPanelData(panel) {
         const detail = payload.detail ?? "차트 데이터를 불러오지 못했습니다.";
         panel.chartParts.candleSeries.setData([]);
         Object.values(panel.chartParts.movingAverageSeries).forEach((series) => series.setData([]));
+        Object.values(panel.chartParts.bollingerSeries).forEach((series) => series.setData([]));
         setStatus(panel, detail, "status-error");
         return;
     }
@@ -428,6 +532,17 @@ async function loadPanelData(panel) {
         const source = payload.movingAverages?.[period] ?? [];
         series.setData(normalizeLine(source));
     });
+
+    const bands = payload.bollingerBands ?? {};
+    panel.chartParts.bollingerSeries.upper2.setData(normalizeLine(bands.upper2 ?? []));
+    panel.chartParts.bollingerSeries.lower2.setData(normalizeLine(bands.lower2 ?? []));
+    panel.chartParts.bollingerSeries.upper1.setData(normalizeLine(bands.upper1 ?? []));
+    panel.chartParts.bollingerSeries.lower1.setData(normalizeLine(bands.lower1 ?? []));
+    panel.chartParts.bollingerSeries.middle.setData(normalizeLine(bands.middle ?? []));
+    if (typeof bands.period === "number") {
+        updateBollingerPeriodLabel(panel, bands.period);
+    }
+
     panel.chartParts.chart.timeScale().fitContent();
     setStatus(panel, `${payload.candles.length}개 봉 로딩 완료`);
 }
@@ -437,6 +552,7 @@ function createPanel(index, initialState) {
     const symbolSelect = fragment.querySelector('[data-role="symbol"]');
     const dateInput = fragment.querySelector('[data-role="date"]');
     const intervalSelect = fragment.querySelector('[data-role="interval"]');
+    const bollingerPeriodInput = fragment.querySelector('[data-role="bollinger-period"]');
 
     createSymbolOptions(symbolSelect);
 
@@ -449,6 +565,9 @@ function createPanel(index, initialState) {
     intervalSelect.value = intervalOptions.includes(nextState.interval)
         ? nextState.interval
         : defaultState.interval;
+    bollingerPeriodInput.value = String(clampBollingerPeriod(
+        nextState.bollingerPeriod ?? defaultState.bollingerPeriod,
+    ));
 
     gridElement.appendChild(fragment);
     const mountedPanel = gridElement.lastElementChild;
@@ -463,14 +582,24 @@ function createPanel(index, initialState) {
         symbolSelect: mountedPanel.querySelector('[data-role="symbol"]'),
         dateInput: mountedPanel.querySelector('[data-role="date"]'),
         intervalSelect: mountedPanel.querySelector('[data-role="interval"]'),
+        bollingerPeriodInput: mountedPanel.querySelector('[data-role="bollinger-period"]'),
         loadButton: mountedPanel.querySelector('[data-role="load"]'),
         zoomButton: mountedPanel.querySelector('[data-role="zoom"]'),
         title: mountedPanel.querySelector('[data-role="title"]'),
         status: mountedPanel.querySelector('[data-role="status"]'),
+        maToggles: Array.from(mountedPanel.querySelectorAll('[data-role="ma-toggle"]')),
+        maVisibility: { 5: true, 20: true, 60: true, 120: true },
+        bbToggles: Array.from(mountedPanel.querySelectorAll('[data-role="bb-toggle"]')),
+        bbPeriodLabel: mountedPanel.querySelector('[data-role="bb-period-label"]'),
+        bollingerVisible: { 1: true, 2: true },
         chartParts,
     };
 
+    updateBollingerPeriodLabel(panel, Number(panel.bollingerPeriodInput.value));
+
     bindTooltip(panel);
+    bindMovingAverageToggles(panel);
+    bindBollingerToggles(panel);
 
     panel.loadButton.addEventListener("click", () => {
         loadPanelData(panel);
@@ -480,6 +609,14 @@ function createPanel(index, initialState) {
         control.addEventListener("change", () => {
             writeUrlState();
         });
+    });
+
+    panel.bollingerPeriodInput.addEventListener("change", () => {
+        const next = clampBollingerPeriod(panel.bollingerPeriodInput.value);
+        panel.bollingerPeriodInput.value = String(next);
+        updateBollingerPeriodLabel(panel, next);
+        writeUrlState();
+        loadPanelData(panel);
     });
 
     panel.zoomButton.addEventListener("click", () => {
